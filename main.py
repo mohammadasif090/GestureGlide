@@ -13,9 +13,18 @@ Controls:
     - Press ESC or 'q' in debug window or Ctrl+C in terminal to quit
 """
 
+import sys
 import threading
 import time
 import cv2
+
+# Reconfigure stdout/stderr for UTF-8 support on Windows terminals
+if sys.platform == "win32":
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
 
 import config
 from hand_tracker import HandTracker
@@ -229,7 +238,7 @@ def tracking_thread_fn(state: OverlayState | None, stop_event: threading.Event):
 
                 gesture_name = event.gesture.value.upper()
                 status = gesture_name if gesture_name != "NONE" else "HAND DETECTED"
-                cursor_pos = actions.get("cursor_pos")
+                cursor_pos = actions.get("cursor_pos") or mouse.current_pos
             else:
                 event = engine.update(None)
                 actions = dispatcher.dispatch(event, now)
@@ -264,7 +273,7 @@ def tracking_thread_fn(state: OverlayState | None, stop_event: threading.Event):
 
             # Update thread-safe overlay state
             if state is not None:
-                is_dragging = dispatcher.is_dragging or actions.get("drag_started", False)
+                is_dragging = getattr(dispatcher, "is_dragging", False) or actions.get("drag_started", False)
                 is_scrolling = actions.get("scrolled", False)
                 is_clicking = actions.get("clicked", False) or actions.get("right_clicked", False)
                 pinch_dist = diag.get("pinch_dist", 0.0) if diag else 0.0

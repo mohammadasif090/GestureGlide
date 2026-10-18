@@ -18,6 +18,16 @@ class ActionDispatcher:
         self._last_right_click = 0.0
         self._precision_mode = False
 
+    @property
+    def is_dragging(self) -> bool:
+        """Whether a drag action is currently in progress."""
+        return self._dragging
+
+    @property
+    def precision_mode(self) -> bool:
+        """Whether precision mode is currently active."""
+        return self._precision_mode
+
     def dispatch(self, event: GestureEvent, now: float) -> dict:
         """Process a gesture event and perform OS actions.
 
@@ -34,6 +44,8 @@ class ActionDispatcher:
             "cursor_pos": None,
             "gesture_name": event.gesture.value,
         }
+
+        self._precision_mode = (event.gesture == GestureType.PEACE)
 
         # --- POINT: Move cursor ---
         if event.gesture == GestureType.POINT and event.tip_pos:

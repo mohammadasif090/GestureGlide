@@ -122,3 +122,11 @@ class MouseController:
     @property
     def screen_size(self) -> tuple[int, int]:
         return (self._screen_w, self._screen_h)
+
+    @property
+    def current_pos(self) -> tuple[int, int] | None:
+        """Last smoothed cursor position or None if no movement yet."""
+        if self._prev_x is not None and self._prev_y is not None:
+            return (int(self._prev_x), int(self._prev_y))
+        return None
+

@@ -196,23 +196,30 @@ class TransparentOverlay:
         if not self._running:
             return
 
-        self.canvas.delete("all")
-        data = self.state.snapshot()
+        try:
+            self.canvas.delete("all")
+            data = self.state.snapshot()
 
-        # If data is stale (> FADE_TIMEOUT), do not draw cursor elements
-        if data["age"] <= config.OVERLAY_FADE_TIMEOUT:
-            self.draw_cursor_elements(data)
+            # If data is stale (> FADE_TIMEOUT), do not draw cursor elements
+            if data["age"] <= config.OVERLAY_FADE_TIMEOUT:
+                self.draw_cursor_elements(data)
 
-        # Always draw radar HUD
-        self.draw_radar(data["landmarks"], data["status"], data["fps"])
+            # Always draw radar HUD
+            self.draw_radar(data["landmarks"], data["status"], data["fps"])
 
-        # Schedule next render at ~60 Hz (16 ms)
-        self.root.after(16, self.render_frame)
+            # Schedule next render at ~60 Hz (16 ms)
+            if self._running:
+                self.root.after(16, self.render_frame)
+        except (tk.TclError, Exception):
+            self._running = False
 
     def start(self):
         """Start the overlay loop."""
         self.root.after(16, self.render_frame)
-        self.root.mainloop()
+        try:
+            self.root.mainloop()
+        except KeyboardInterrupt:
+            self.close()
 
     def close(self):
         """Shut down overlay cleanly."""
