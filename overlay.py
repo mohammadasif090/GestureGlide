@@ -19,6 +19,13 @@ class TransparentOverlay:
 
     def __init__(self, state: OverlayState):
         self.state = state
+        # Enable Per-Monitor DPI awareness on Windows before creating Tkinter root
+        if sys.platform == "win32":
+            try:
+                ctypes.windll.shcore.SetProcessDpiAwareness(1)
+            except Exception:
+                pass
+
         self.root = tk.Tk()
 
         # Fullscreen borderless window
@@ -33,9 +40,6 @@ class TransparentOverlay:
         self.root.config(bg=self.trans_color)
         self.root.wm_attributes("-transparentcolor", self.trans_color)
 
-        # Apply Win32 Click-Through Styles
-        self._apply_click_through()
-
         # Canvas for AR drawing
         self.canvas = tk.Canvas(
             self.root,
@@ -48,6 +52,10 @@ class TransparentOverlay:
 
         self._running = True
         self._setup_radar_coords()
+
+        # Apply Win32 Click-Through Styles after window is mapped
+        self.root.update_idletasks()
+        self._apply_click_through()
 
     def _apply_click_through(self):
         """Invoke Win32 API to make window transparent to input events."""
@@ -66,7 +74,7 @@ class TransparentOverlay:
         """Calculate screen position for the corner radar HUD."""
         rw = config.OVERLAY_RADAR_WIDTH
         rh = config.OVERLAY_RADAR_HEIGHT
-        pad = 20
+        pad = 24
         corner = config.OVERLAY_RADAR_CORNER
 
         if corner == "bottom-right":
@@ -86,24 +94,24 @@ class TransparentOverlay:
 
     def draw_radar(self, landmarks, status: str, fps: float):
         """Draw the corner radar HUD displaying the mini hand skeleton."""
-        # Radar boundary box
+        # Radar background plate (dark high-tech backing)
         self.canvas.create_rectangle(
             self.rx0, self.ry0, self.rx1, self.ry1,
-            outline="#333333", width=1, dash=(3, 3)
+            fill="#0a0a0a", outline="#00FF66", width=1, dash=(4, 4)
         )
         # Radar header
         header_text = f"GestureGlide [{status}] | {fps:.0f} FPS"
         self.canvas.create_text(
-            self.rx0 + 10, self.ry0 - 12,
+            self.rx0 + 10, self.ry0 - 14,
             text=header_text, fill=config.OVERLAY_THEME_COLOR,
-            anchor="w", font=("Consolas", 9, "bold")
+            anchor="w", font=("Consolas", 10, "bold")
         )
 
         if not landmarks:
             self.canvas.create_text(
                 (self.rx0 + self.rx1) // 2, (self.ry0 + self.ry1) // 2,
-                text="Waiting for hand...", fill="#666666",
-                font=("Segoe UI", 9, "italic")
+                text="Waiting for hand...", fill="#888888",
+                font=("Consolas", 10, "italic")
             )
             return
 
@@ -121,24 +129,41 @@ class TransparentOverlay:
             (0, 17)                                # Palm base
         ]
 
-        # Map normalized landmarks [0, 1] into the mini radar box
-        # Note: x is mirrored already
+        # Auto-center and fit hand within the radar box
+        xs = [pt[0] for pt in landmarks]
+        ys = [pt[1] for pt in landmarks]
+        min_x, max_x = min(xs), max(xs)
+        min_y, max_y = min(ys), max(ys)
+        span_x = max(max_x - min_x, 0.05)
+        span_y = max(max_y - min_y, 0.05)
+
+        # 15px inner padding
+        pad_box = 15
+        draw_w = rw - 2 * pad_box
+        draw_h = rh - 2 * pad_box
+        scale = min(draw_w / span_x, draw_h / span_y)
+
+        mid_x = (min_x + max_x) / 2
+        mid_y = (min_y + max_y) / 2
+        box_cx = (self.rx0 + self.rx1) / 2
+        box_cy = (self.ry0 + self.ry1) / 2
+
         pts = {}
         for idx, (lx, ly, _) in enumerate(landmarks):
-            px = self.rx0 + int(lx * rw)
-            py = self.ry0 + int(ly * rh)
+            px = int(box_cx + (lx - mid_x) * scale)
+            py = int(box_cy + (ly - mid_y) * scale)
             pts[idx] = (px, py)
 
         for a, b in connections:
             if a in pts and b in pts:
                 self.canvas.create_line(
                     pts[a][0], pts[a][1], pts[b][0], pts[b][1],
-                    fill="#444444", width=1
+                    fill="#00AA44", width=2
                 )
 
         # Draw joints
         for idx, (px, py) in pts.items():
-            r = 3 if idx == 8 else 2  # Larger circle for index tip
+            r = 4 if idx in (4, 8, 12, 16, 20) else 2.5
             joint_color = config.OVERLAY_ACCENT_COLOR if idx == 8 else config.OVERLAY_THEME_COLOR
             self.canvas.create_oval(
                 px - r, py - r, px + r, py + r,
