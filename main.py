@@ -1,4 +1,4 @@
-"""GestureGlide v0.2 — Full Gesture Vocabulary Mouse Control.
+"""GestureGlide v0.3 — Transparent Desktop Overlay (AR HUD).
 
 Usage:
     python main.py
@@ -10,9 +10,10 @@ Controls:
     - Open palm + move up/down: Scroll
     - Closed fist: Drag & drop
     - Peace sign (V): Precision mode (fine cursor control)
-    - Press ESC or 'q' in debug window or terminal to quit
+    - Press ESC or 'q' in debug window or Ctrl+C in terminal to quit
 """
 
+import threading
 import time
 import cv2
 
@@ -20,8 +21,10 @@ import config
 from hand_tracker import HandTracker
 from gesture import get_diagnostics
 from mouse_control import MouseController
-from gesture_engine import GestureEngine, GestureType
+from gesture_engine import GestureEngine
 from actions import ActionDispatcher
+from overlay_state import OverlayState
+from overlay import TransparentOverlay
 
 
 def draw_hud(
@@ -149,27 +152,12 @@ def draw_hud(
         cv2.putText(frame, "PRECISION", (badge_x, 27), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 200, 0), 2)
 
 
-def main():
-    print("=" * 65)
-    print("  GestureGlide v0.2 — Full Gesture Vocabulary")
-    print("=" * 65)
-    print("  [Gesture Controls]")
-    print("    - Point (Index extended)         -> Glide cursor")
-    print("    - Pinch (Thumb + Index)          -> Left Click")
-    print("    - Right Pinch (Thumb + Middle)   -> Right Click")
-    print("    - Open Palm (Move Up/Down)       -> Scroll")
-    print("    - Closed Fist                    -> Drag & Drop")
-    print("    - Peace Sign (V)                 -> Precision Mode (0.3x speed)")
-    print("    - Press ESC or 'q' in window     -> Quit")
-    print("=" * 65)
-
+def tracking_thread_fn(state: OverlayState | None, stop_event: threading.Event):
+    """Runs the webcam capture, MediaPipe inference, mouse control, and state updates."""
     tracker = HandTracker()
     mouse = MouseController()
     engine = GestureEngine()
     dispatcher = ActionDispatcher(mouse)
-
-    print(f"Screen resolution: {mouse.screen_size[0]} x {mouse.screen_size[1]}")
-    print(f"Opening webcam (Camera Index: {config.CAMERA_INDEX})...")
 
     cap = cv2.VideoCapture(config.CAMERA_INDEX)
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, config.CAMERA_WIDTH)
@@ -177,10 +165,11 @@ def main():
 
     if not cap.isOpened():
         print("ERROR: Could not open webcam! Please check CAMERA_INDEX in config.py.")
+        stop_event.set()
         return
 
-    # Setup Debug Window
-    if config.SHOW_DEBUG_WINDOW:
+    show_opencv = getattr(config, "SHOW_OPENCV_DEBUG", False) or getattr(config, "SHOW_DEBUG_WINDOW", False)
+    if show_opencv:
         cv2.namedWindow(config.DEBUG_WINDOW_NAME, cv2.WINDOW_NORMAL)
         cv2.resizeWindow(config.DEBUG_WINDOW_NAME, config.CAMERA_WIDTH, config.CAMERA_HEIGHT)
         if getattr(config, "DEBUG_WINDOW_TOPMOST", True):
@@ -188,27 +177,23 @@ def main():
                 cv2.setWindowProperty(config.DEBUG_WINDOW_NAME, cv2.WND_PROP_TOPMOST, 1)
             except Exception:
                 pass
-        print(f"\n🖥️  DEBUG HUD WINDOW ACTIVE: '{config.DEBUG_WINDOW_NAME}'")
 
-    print("\nTracking loop started. Live logs appearing below:")
-    print("-" * 65)
-
+    print("\nTracking loop started.")
     last_log_time = 0.0
     frame_count = 0
     fps_start_time = time.time()
     current_fps = 0.0
 
     try:
-        while True:
+        while not stop_event.is_set():
             ret, frame = cap.read()
             if not ret:
-                print("WARNING: Dropped frame or webcam disconnected.")
-                time.sleep(0.05)
+                time.sleep(0.01)
                 continue
 
             now = time.time()
 
-            # Calculate FPS
+            # FPS calculation
             frame_count += 1
             if now - fps_start_time >= 1.0:
                 current_fps = frame_count / (now - fps_start_time)
@@ -249,7 +234,7 @@ def main():
                 event = engine.update(None)
                 actions = dispatcher.dispatch(event, now)
 
-            # Periodic Terminal Logging
+            # Terminal log
             if now - last_log_time >= config.TERMINAL_LOG_INTERVAL:
                 last_log_time = now
                 timestamp = time.strftime("%H:%M:%S")
@@ -277,23 +262,99 @@ def main():
                         f"-> Cursor: {cursor_pos} | FPS: {current_fps:.0f}{action_str}"
                     )
 
-            # Debug UI HUD
-            if config.SHOW_DEBUG_WINDOW:
+            # Update thread-safe overlay state
+            if state is not None:
+                is_dragging = dispatcher.is_dragging or actions.get("drag_started", False)
+                is_scrolling = actions.get("scrolled", False)
+                is_clicking = actions.get("clicked", False) or actions.get("right_clicked", False)
+                pinch_dist = diag.get("pinch_dist", 0.0) if diag else 0.0
+                index_ratio = diag.get("index_ratio", 0.0) if diag else 0.0
+
+                state.update(
+                    cursor_pos=cursor_pos,
+                    status=status,
+                    gesture_name=status if status != "HAND DETECTED" else "TRACKING",
+                    fps=current_fps,
+                    is_clicking=is_clicking,
+                    is_dragging=is_dragging,
+                    is_scrolling=is_scrolling,
+                    pinch_dist=pinch_dist,
+                    index_ratio=index_ratio,
+                    landmarks=landmarks,
+                )
+
+            # Legacy / Optional OpenCV Debug HUD
+            if show_opencv:
                 tracker.draw_landmarks(frame, results)
                 draw_hud(frame, status, cursor_pos, actions, diag, current_fps)
                 cv2.imshow(config.DEBUG_WINDOW_NAME, frame)
+                key = cv2.waitKey(1) & 0xFF
+                if key == 27 or key == ord("q"):
+                    stop_event.set()
+                    break
 
-            # Keyboard commands
-            key = cv2.waitKey(1) & 0xFF
-            if key == 27 or key == ord("q"):
-                print("\nQuit command received.")
-                break
+        if not show_opencv:
+            time.sleep(0.001)
 
     finally:
         cap.release()
         tracker.release()
-        cv2.destroyAllWindows()
-        print("Webcam released and windows closed. Goodbye!")
+        if show_opencv:
+            cv2.destroyAllWindows()
+        print("Webcam released.")
+
+
+def main():
+    print("=" * 65)
+    print("  GestureGlide v0.3 — Transparent Desktop Overlay (AR HUD)")
+    print("=" * 65)
+    print("  [Gesture Controls]")
+    print("    - Point (Index extended)         -> Glide cursor")
+    print("    - Pinch (Thumb + Index)          -> Left Click")
+    print("    - Right Pinch (Thumb + Middle)   -> Right Click")
+    print("    - Open Palm (Move Up/Down)       -> Scroll")
+    print("    - Closed Fist                    -> Drag & Drop")
+    print("    - Peace Sign (V)                 -> Precision Mode (0.3x speed)")
+    print("    - Press ESC or 'q' in debug window or Ctrl+C to quit")
+    print("=" * 65)
+
+    if getattr(config, "ENABLE_OVERLAY", True):
+        state = OverlayState()
+        stop_event = threading.Event()
+        t_thread = threading.Thread(
+            target=tracking_thread_fn,
+            args=(state, stop_event),
+            daemon=True,
+        )
+        t_thread.start()
+
+        overlay = TransparentOverlay(state)
+
+        # Allow cleanly closing overlay window when stop_event is set
+        def check_stop():
+            if stop_event.is_set():
+                overlay.close()
+            else:
+                overlay.root.after(100, check_stop)
+
+        overlay.root.after(100, check_stop)
+
+        try:
+            overlay.start()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            stop_event.set()
+            overlay.close()
+            t_thread.join(timeout=1.0)
+            print("Overlay and tracking shut down cleanly.")
+    else:
+        # Run in standalone thread without overlay
+        stop_event = threading.Event()
+        try:
+            tracking_thread_fn(None, stop_event)
+        except KeyboardInterrupt:
+            stop_event.set()
 
 
 if __name__ == "__main__":

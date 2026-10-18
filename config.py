@@ -65,7 +65,21 @@ PINCH_THRESHOLD = 0.055
 CLICK_COOLDOWN = 0.4
 
 # --- Debug HUD Window ---
-SHOW_DEBUG_WINDOW = True
+SHOW_DEBUG_WINDOW = False
 DEBUG_WINDOW_NAME = "GestureGlide Debug"
 # Force the debug window to stay on top of other windows
 DEBUG_WINDOW_TOPMOST = True
+
+# --- Transparent Overlay (v0.3) ---
+ENABLE_OVERLAY = True               # If True, shows AR desktop overlay
+SHOW_OPENCV_DEBUG = False           # If True, also keeps the legacy OpenCV window (useful for troubleshooting)
+OVERLAY_TRANSPARENT_COLOR = "#010101" # Color keyed out as 100% transparent
+OVERLAY_THEME_COLOR = "#00FF66"      # Bright neon green / tech accent
+OVERLAY_ACCENT_COLOR = "#00D4FF"     # Cyan accent for secondary indicators
+OVERLAY_CLICK_COLOR = "#FF3366"      # Coral red flash for clicks
+OVERLAY_RADAR_WIDTH = 200            # Mini hand radar width in corner (pixels)
+OVERLAY_RADAR_HEIGHT = 150           # Mini hand radar height in corner (pixels)
+OVERLAY_RADAR_CORNER = "bottom-right"# "bottom-right", "top-right", "bottom-left"
+OVERLAY_RETICLE_RADIUS = 18          # Radius of the cursor aura circle
+OVERLAY_FADE_TIMEOUT = 1.5           # Seconds of no hand before overlay elements fade to sleep
+
